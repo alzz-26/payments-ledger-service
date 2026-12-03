@@ -116,6 +116,42 @@ What I learned while building this project, one milestone at a time. Rows marked
 
 Idempotent means repeating the request has the same effect as sending it once. POST isn't, which is why M4 adds an `Idempotency-Key` header to make retried deposits and transfers safe.
 
+## M2a: Exchange rates
+
+### BigDecimal and rates
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| `BigDecimal` | Exact decimal numbers, used for rates (`NUMERIC(19,8)` in SQL) | Create from a String (`new BigDecimal("0.1")`), never from a double; compare with `compareTo`, not `equals`; it's immutable, so use the returned value; division needs a scale and a `RoundingMode` |
+| Scale vs precision | `123.4500` has precision 7 (total digits) and scale 4 (digits after the point) | `NUMERIC(19,8)` = up to 19 digits, 8 after the point. Seen live: the PUT response showed `95.0` (the value as sent), the GET showed `95.00000000` (read back from the column with scale 8). Same number, different scale, so `equals` says false and `compareTo` says 0 |
+| Instant precision | Java `Instant` has nanoseconds; Postgres `TIMESTAMPTZ` stores microseconds | Seen live: `…33.354488500Z` in the PUT response vs `…33.354489Z` from the DB. Don't compare timestamps that went through the DB with `equals` |
+| Directional rates | INR→USD and USD→INR are separate rows; `rate(A→B) × rate(B→A)` is just under 1 | The gap is the **spread** (the provider's margin) |
+| Fee in minor units | Flat fee stored as `BIGINT` in minor units of the base currency (`200` = $2.00) | Money amounts stay exact integers (DECISIONS #6); only the rate is a decimal |
+
+### Optional and JPA updates
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Optional is never null | It's either *empty* or holds a value | `if (opt == null)` is always false; unwrap with `orElseThrow`, `orElseGet`, `isPresent()/get()` or `map` |
+| `orElseGet` vs `orElseThrow` vs `map` | `orElseGet` = value or create one; `orElseThrow` = value or error; `map` = transform only if present | `orElseGet` never returns null, so a null check after it is dead code. The lambdas run **only when needed** |
+| Managed entity / dirty checking | An entity loaded inside `@Transactional` is tracked; at commit Hibernate compares it and runs the `UPDATE` itself | No `save()` needed to update a loaded entity, but without the transaction the change is lost |
+| `save()` new vs existing | New entity → `persist` (INSERT); already-managed → `merge`, which does nothing extra | Calling it on a managed entity isn't harmful, just redundant |
+| Upsert | "Insert, or update if it exists". In Postgres: `INSERT … ON CONFLICT … DO UPDATE` | One statement and race-safe; the JPA find-then-save version can race when two requests create the same new pair |
+| Stream + method reference | `findAll().stream().map(this::toResponse).toList()` | `this::toResponse` is shorthand for `rate -> toResponse(rate)`. A plain loop does the same |
+
+### API design
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| PUT as upsert | `PUT /api/admin/rates/{base}/{quote}` creates or replaces the pair | Idempotent: sending it twice gives the same result. Strictly 201 on create, 200 on update |
+| Paths combine | A method's `@GetMapping("/x")` is **added to** the class's `@RequestMapping("/api/rates")` | Writing the full path on the method gives `/api/rates/api/...`. Separate prefixes (`/api/admin`) need their own controller |
+| Plural resource names | `/api/rates`, `/api/admin/rates`, `/api/accounts` | One convention everywhere; singular vs plural mismatches cause 404s |
+| Validating path variables | `@PathVariable @Pattern(regexp = "^[A-Z]{3}$") String base` | Spring 6.1+ validates method parameters automatically and returns 400. Otherwise bad input reaches the DB and comes back as a misleading 409 |
+| `HttpStatus` vs `int` vs `HttpStatusCode` | `HttpStatus.NOT_FOUND` (enum), `404` (int overload), `HttpStatusCode.valueOf(404)` (interface) | Prefer the enum for readability. Replace deprecated constants (`UNPROCESSABLE_ENTITY` → `UNPROCESSABLE_CONTENT`) rather than suppressing the warning |
+| Mutable config vs immutable ledger | Rates are updated in place; ledger entries never are | So a conversion must **store the rate it used** (M2b) |
+
+### Environment
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Port already in use | Only one program can listen on a port; another project's container mapped 8080 | Find the owner with `Get-NetTCPConnection -LocalPort 8080` → `Get-Process -Id …`; if it's `com.docker.backend`, check `docker ps`. Fix: stop that container or set `server.port` |
+
 ## Habits
 Small working habits that keep preventing the bugs in BUGLOG.md.
 
