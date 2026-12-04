@@ -28,7 +28,10 @@ public class GlobalExceptionHandler {
     // DB constraint violation (duplicate owner + currency) -> 409 Conflict
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Data Violation: duplicate owner+currency");   // fixed message, not ex.getMessage()
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT, 
+            "Data Violation: duplicate owner+currency"
+        );   // fixed message, not ex.getMessage()
     }
 
     // RateNotFoundException -> 404 Not Found

@@ -37,7 +37,9 @@ public class ExchangeRateService {
 
     // Returns the rate for base -> quote; throws RateNotFoundException (404) if missing
     public RateResponse getRate(String base, String quote) {
-        ExchangeRate rate = exchangeRepo.findByBaseCurrencyAndQuoteCurrency(base, quote).orElseThrow(() -> new RateNotFoundException(base, quote));
+        ExchangeRate rate = exchangeRepo
+        .findByBaseCurrencyAndQuoteCurrency(base, quote)
+        .orElseThrow(() -> new RateNotFoundException(base, quote));
         return toResponse(rate);
     }
 

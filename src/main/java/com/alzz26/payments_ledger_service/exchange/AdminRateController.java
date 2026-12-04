@@ -29,7 +29,10 @@ public class AdminRateController {
     // -> 200 OK + the stored rate; creates the pair if missing, otherwise updates it
     // Path currencies must be 3 capital letters, otherwise 400
     @PutMapping("/rates/{base}/{quote}")
-    public ResponseEntity<RateResponse> updateRate(@PathVariable @Pattern(regexp = "^[A-Z]{3}$") String base, @PathVariable @Pattern(regexp = "^[A-Z]{3}$") String quote, @Valid @RequestBody RateRequest newRateRequest) {
+    public ResponseEntity<RateResponse> updateRate(
+        @PathVariable @Pattern(regexp = "^[A-Z]{3}$") String base,
+        @PathVariable @Pattern(regexp = "^[A-Z]{3}$") String quote,
+        @Valid @RequestBody RateRequest newRateRequest) {
         RateResponse newRate = exchangeService.updateRate(base, quote, newRateRequest.rate(), newRateRequest.fee());
         return ResponseEntity.status(HttpStatus.OK).body(newRate);
     }
