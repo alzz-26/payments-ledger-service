@@ -1,7 +1,10 @@
 package com.alzz26.payments_ledger_service.web;
 
+import com.alzz26.payments_ledger_service.conversion.ConversionNotAllowedException;
+import com.alzz26.payments_ledger_service.conversion.InsufficientFundsException;
 import com.alzz26.payments_ledger_service.exchange.RateNotFoundException;
 import com.alzz26.payments_ledger_service.ledger.AccountMissingException;        // different package, so import
+import com.alzz26.payments_ledger_service.ledger.FeeAccountMissingException;
 import com.alzz26.payments_ledger_service.ledger.SystemAccountMissingException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -19,9 +22,15 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    // SystemAccountMissingException -> 422
-    @ExceptionHandler(SystemAccountMissingException.class)
-    public ProblemDetail handleSystemAccountMissing(SystemAccountMissingException ex) {
+    // SystemAccountMissingException or FeeAccountMissingException -> 422
+    @ExceptionHandler({SystemAccountMissingException.class, FeeAccountMissingException.class})
+    public ProblemDetail handleInternalAccountMissing(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+    }
+
+    // ConversionNotAllowedException or InsufficientFundsException -> 422
+    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class})
+    public ProblemDetail handleConversionRejected(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
