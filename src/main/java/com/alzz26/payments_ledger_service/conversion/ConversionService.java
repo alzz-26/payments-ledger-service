@@ -51,7 +51,7 @@ public class ConversionService {
 
     // Converts sourceAmount (minor units, fee included) from one account to another account in a different currency.
     // targetAmount = (sourceAmount - fee) x rate, rounded DOWN to whole minor units.
-    // Saves one CONVERSION transaction, five ledger entries and one conversions row, all in one database transaction.
+    // Saves one CONVERSION transaction, four/five ledger entries and one conversions row, all in one database transaction.
     // Entries: source currency -> user -sourceAmount, FEE +fee, SYSTEM +(sourceAmount - fee)
     //          target currency -> SYSTEM -targetAmount, user +targetAmount
     @Transactional
@@ -121,9 +121,9 @@ public class ConversionService {
         // 8. Save the transaction header
         LedgerTransaction transaction = transactionRepo.save(new LedgerTransaction(TransactionType.CONVERSION));
 
-        // 9. Save the five entries; each currency sums to 0
+        // 9. Save the entries (five, or four when the fee is 0); each currency sums to 0
         ledgerRepo.save(new LedgerEntry(transaction, fromUserAccount, -sourceAmount));
-        ledgerRepo.save(new LedgerEntry(transaction, fromFeeAccount, +fee));
+        if (fee > 0) ledgerRepo.save(new LedgerEntry(transaction, fromFeeAccount, +fee));
         ledgerRepo.save(new LedgerEntry(transaction, fromSystemAccount, +amountAfterFee));
         ledgerRepo.save(new LedgerEntry(transaction, toSystemAccount, -targetAmount));
         ledgerRepo.save(new LedgerEntry(transaction, toUserAccount, +targetAmount));

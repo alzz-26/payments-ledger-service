@@ -34,12 +34,12 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
-    // DB constraint violation (duplicate owner + currency) -> 409 Conflict
+    // Any DB constraint violation (e.g. duplicate owner + currency) -> 409 Conflict
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
         return ProblemDetail.forStatusAndDetail(
             HttpStatus.CONFLICT, 
-            "Data Violation: duplicate owner+currency"
+            "Request conflicts with a database constraint"
         );   // fixed message, not ex.getMessage()
     }
 
