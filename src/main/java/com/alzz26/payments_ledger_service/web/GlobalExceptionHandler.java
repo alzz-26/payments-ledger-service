@@ -1,6 +1,10 @@
 package com.alzz26.payments_ledger_service.web;
 
+import com.alzz26.payments_ledger_service.conversion.ConversionNotAllowedException;
+import com.alzz26.payments_ledger_service.conversion.InsufficientFundsException;
+import com.alzz26.payments_ledger_service.exchange.RateNotFoundException;
 import com.alzz26.payments_ledger_service.ledger.AccountMissingException;        // different package, so import
+import com.alzz26.payments_ledger_service.ledger.FeeAccountMissingException;
 import com.alzz26.payments_ledger_service.ledger.SystemAccountMissingException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -18,15 +22,30 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    // SystemAccountMissingException -> 422
-    @ExceptionHandler(SystemAccountMissingException.class)
-    public ProblemDetail handleSystemAccountMissing(SystemAccountMissingException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+    // SystemAccountMissingException or FeeAccountMissingException -> 422
+    @ExceptionHandler({SystemAccountMissingException.class, FeeAccountMissingException.class})
+    public ProblemDetail handleInternalAccountMissing(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
-    // DB constraint violation (duplicate owner + currency) -> 409 Conflict
+    // ConversionNotAllowedException or InsufficientFundsException -> 422
+    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class})
+    public ProblemDetail handleConversionRejected(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+    }
+
+    // Any DB constraint violation (e.g. duplicate owner + currency) -> 409 Conflict
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Data Violation: duplicate owner+currency");   // fixed message, not ex.getMessage()
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.CONFLICT, 
+            "Request conflicts with a database constraint"
+        );   // fixed message, not ex.getMessage()
+    }
+
+    // RateNotFoundException -> 404 Not Found
+    @ExceptionHandler(RateNotFoundException.class)
+    public ProblemDetail handleRateNotFound(RateNotFoundException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 }

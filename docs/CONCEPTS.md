@@ -116,6 +116,86 @@ What I learned while building this project, one milestone at a time. Rows marked
 
 Idempotent means repeating the request has the same effect as sending it once. POST isn't, which is why M4 adds an `Idempotency-Key` header to make retried deposits and transfers safe.
 
+## M2a: Exchange rates
+
+### BigDecimal and rates
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| `BigDecimal` | Exact decimal numbers, used for rates (`NUMERIC(19,8)` in SQL) | Create from a String (`new BigDecimal("0.1")`), never from a double; compare with `compareTo`, not `equals`; it's immutable, so use the returned value; division needs a scale and a `RoundingMode` |
+| Scale vs precision | `123.4500` has precision 7 (total digits) and scale 4 (digits after the point) | `NUMERIC(19,8)` = up to 19 digits, 8 after the point. Seen live: the PUT response showed `95.0` (the value as sent), the GET showed `95.00000000` (read back from the column with scale 8). Same number, different scale, so `equals` says false and `compareTo` says 0 |
+| Instant precision | Java `Instant` has nanoseconds; Postgres `TIMESTAMPTZ` stores microseconds | Seen live: `…33.354488500Z` in the PUT response vs `…33.354489Z` from the DB. Don't compare timestamps that went through the DB with `equals` |
+| Directional rates | INR→USD and USD→INR are separate rows; `rate(A→B) × rate(B→A)` is just under 1 | The gap is the **spread** (the provider's margin) |
+| Fee in minor units | Flat fee stored as `BIGINT` in minor units of the base currency (`200` = $2.00) | Money amounts stay exact integers (DECISIONS #6); only the rate is a decimal |
+
+### Optional and JPA updates
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Optional is never null | It's either *empty* or holds a value | `if (opt == null)` is always false; unwrap with `orElseThrow`, `orElseGet`, `isPresent()/get()` or `map` |
+| `orElseGet` vs `orElseThrow` vs `map` | `orElseGet` = value or create one; `orElseThrow` = value or error; `map` = transform only if present | `orElseGet` never returns null, so a null check after it is dead code. The lambdas run **only when needed** |
+| Managed entity / dirty checking | An entity loaded inside `@Transactional` is tracked; at commit Hibernate compares it and runs the `UPDATE` itself | No `save()` needed to update a loaded entity, but without the transaction the change is lost |
+| `save()` new vs existing | New entity → `persist` (INSERT); already-managed → `merge`, which does nothing extra | Calling it on a managed entity isn't harmful, just redundant |
+| Upsert | "Insert, or update if it exists". In Postgres: `INSERT … ON CONFLICT … DO UPDATE` | One statement and race-safe; the JPA find-then-save version can race when two requests create the same new pair |
+| Stream + method reference | `findAll().stream().map(this::toResponse).toList()` | `this::toResponse` is shorthand for `rate -> toResponse(rate)`. A plain loop does the same |
+
+### API design
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| PUT as upsert | `PUT /api/admin/rates/{base}/{quote}` creates or replaces the pair | Idempotent: sending it twice gives the same result. Strictly 201 on create, 200 on update |
+| Paths combine | A method's `@GetMapping("/x")` is **added to** the class's `@RequestMapping("/api/rates")` | Writing the full path on the method gives `/api/rates/api/...`. Separate prefixes (`/api/admin`) need their own controller |
+| Plural resource names | `/api/rates`, `/api/admin/rates`, `/api/accounts` | One convention everywhere; singular vs plural mismatches cause 404s |
+| Validating path variables | `@PathVariable @Pattern(regexp = "^[A-Z]{3}$") String base` | Spring 6.1+ validates method parameters automatically and returns 400. Otherwise bad input reaches the DB and comes back as a misleading 409 |
+| `HttpStatus` vs `int` vs `HttpStatusCode` | `HttpStatus.NOT_FOUND` (enum), `404` (int overload), `HttpStatusCode.valueOf(404)` (interface) | Prefer the enum for readability. Replace deprecated constants (`UNPROCESSABLE_ENTITY` → `UNPROCESSABLE_CONTENT`) rather than suppressing the warning |
+| Mutable config vs immutable ledger | Rates are updated in place; ledger entries never are | So a conversion must **store the rate it used** (M2b) |
+
+### Environment
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Port already in use | Only one program can listen on a port; another project's container mapped 8080 | Find the owner with `Get-NetTCPConnection -LocalPort 8080` → `Get-Process -Id …`; if it's `com.docker.backend`, check `docker ps`. Fix: stop that container or set `server.port` |
+
+## M2b: Currency conversion
+
+### The conversion in the ledger
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Two meanings of "transaction" | `@Transactional` = a **database** transaction (all writes commit or roll back together); `LedgerTransaction` = a **business event**, one row in `ledger_transactions` | One `@Transactional` method creates one `LedgerTransaction` header plus its entries and receipt |
+| Balanced per currency | Dollars and rupees can't be added, so each currency's entries must sum to 0 on their own | $100 → INR: USD −10000 / +200 FEE / +9800 SYSTEM; INR −862400 SYSTEM / +862400 user. Verified with `GROUP BY currency` |
+| Fee account | A separate `FEE` account type per currency collects fees | Fee income is visible as its own balance instead of being mixed into SYSTEM |
+| Header → entries + receipt | The header is saved first; entries and the `conversions` row both point to it through `transaction_id` | In JPA you pass the saved object (`new LedgerEntry(tx, …)`); Hibernate writes the foreign key. `IDENTITY` ids exist right after `save()` |
+| Entries vs receipt | Entries = **what moved** (balances come from them); `conversions` row = **how it was calculated** (rate, fee, amounts) | Rates change later, so the rate used must be stored with the conversion |
+| Reconciliation query | Join the receipt to its entries and look for rows that disagree (`-e.amount <> c.source_amount`) | Empty result = consistent. A standard check in payment systems |
+| Rounding | `BigDecimal.valueOf(x).multiply(rate).setScale(0, RoundingMode.DOWN).longValueExact()` | Round once, at the end (DECISIONS #7). `longValueExact()` throws if a fraction is left. Seen live: 1282.0528 → 1282 |
+| Same exponent assumption | USD, INR and GBP all have 2 decimal places, so minor units convert directly | JPY (0 decimals) would need a scale adjustment: known limitation |
+
+### Service design
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Check first, write last | All lookups and validations (404 / 422) run before the first `save()` | Seen live: 8 rejected attempts wrote nothing, so the first real conversion still got transaction id 2 |
+| Client sends intent, server decides values | Request = `fromAccountId`, `toAccountId`, `amount`; rate, fee, currencies and result come from the server | Never accept prices from the client; don't accept fields that can be looked up (currency from the account) |
+| Ownership check | Both accounts must have the same owner | Without it a "conversion" is a transfer to someone else. With no authentication yet, it's the only protection |
+| Check-then-act race | The balance check and the writes are separate steps | Two parallel conversions can both pass the check and overdraw the account. Fixed in M4 with locking |
+| One exception, many messages | `ConversionNotAllowedException(message)` covers every rule that needs the same 422 | A separate class only where clients may handle it differently (`InsufficientFundsException`) |
+| Several exceptions, one handler | `@ExceptionHandler({A.class, B.class})` with a `RuntimeException` parameter | An exception with no handler becomes a 500 (`FeeAccountMissingException` had none at first) |
+| `@OneToOne` vs `@ManyToOne` | Match the table: `UNIQUE` foreign key → `@OneToOne` | `@ManyToOne` would work but describes the relationship wrongly |
+| Package by feature | `conversion` depends on `ledger` and `exchange`; they don't depend on it | Dependencies point toward the core and never form a cycle |
+| YAGNI repository methods | Add `findBy…` only when code calls it; `findById`, `save` etc. come free | Unused derived queries are clutter and break silently on renames |
+
+### Schema changes
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Changing a CHECK | `ALTER TABLE … DROP CONSTRAINT x, ADD CONSTRAINT x CHECK (...)`; the column and data stay | Postgres DDL is transactional, so there's no moment without a check. Widening can't fail; narrowing fails if rows break the new rule |
+| Auto-named constraints | An inline `CHECK` gets a name like `accounts_type_check` | Always name constraints yourself so later migrations don't depend on Postgres' naming |
+| Production schema changes | `ADD CONSTRAINT … NOT VALID` then `VALIDATE CONSTRAINT`; lookup tables instead of CHECK lists; expand → migrate → contract for column changes | Avoids long locks and breaking the running app |
+| Editing an unshared migration | OK while it's local only, but reset the DB (`docker compose down -v`) | Once pushed or applied elsewhere, add a new migration instead |
+| Identity gaps | A failed insert still uses up an id | Gaps in ids are normal; never rely on ids being consecutive |
+| Javadoc | `/** … */` comments that the IDE shows on hover and `javadoc` turns into HTML | Matters most for public APIs and libraries; line breaks are ignored in the HTML |
+
+### Testing from PowerShell
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| `Invoke-RestMethod` | Sends the request and turns the JSON response into an object (`$usd.id`) | Throws on 4xx/5xx; in PowerShell 5.1 `ErrorDetails.Message` is often empty, so read the response stream for the ProblemDetail body |
+| Check each step's result | A failed step returned the string `"409 "`, so `$inr.id` was `$null` and the next requests failed with 400 / 404 | The later errors had nothing to do with the code under test |
+| Compose service name | `docker compose exec <service>` uses the name under `services:` (`database`), not the container name | `service "db" is not running` meant the wrong name, not a stopped DB |
+
 ## Habits
 Small working habits that keep preventing the bugs in BUGLOG.md.
 
@@ -130,9 +210,12 @@ Small working habits that keep preventing the bugs in BUGLOG.md.
 | Always pair `CHECK` with `NOT NULL` | NULLs slipping past constraints (#6) |
 | Start Docker Desktop (and `docker compose up -d`) before running the app | Connection refused (#8) |
 | Edit the existing block, don't paste a second copy | Duplicate config (#2) |
+| Add up each currency's entries before running a money-moving method | Unbalanced ledgers (the +200 USD caught in the M2b review) |
+| Reset the DB before a clean test run, and confirm the ids start where expected | Old test data causing false failures (the 409 in M2b testing) |
 
 ## ✍️ Found myself
 | Concept | In one line | Why it matters / gotcha |
 |---|---|---|
 | SYSTEM account is invariant | Negative is expected on the system side; the invariant is that the whole ledger sums to zero | Real systems have the same thing under names like settlement, clearing or suspense accounts. Their balances are expected to be negative or positive by design |
 | super() | All statements below super() only | cannot reference this before supertype constructor has been called, statements before super() is a preview feature and is disabled by default. |
+| Request & Response | Request has only the params which the user chooses, Response has all the params which the server worked out | Important for writing the records correctly |

@@ -33,14 +33,24 @@ public class LedgerService {
     public AccountResponse createAccount(String owner, String currency) {
         Account newAccount = new Account(owner, currency, AccountType.USER);
         Account account = accountRepo.save(newAccount);
-        return new AccountResponse(account.getId(), account.getOwner(), account.getCurrency(), account.getType(), 0);
+        return new AccountResponse(
+            account.getId(), 
+            account.getOwner(), 
+            account.getCurrency(), 
+            account.getType(), 
+            0);
     }
 
     // Loads an account by id and returns it with its current balance
     public AccountResponse getAccount(Long accountId) {
         Account account = accountRepo.findById(accountId).orElseThrow(() -> new AccountMissingException(accountId));
         long balance = getBalance(accountId);
-        return new AccountResponse(account.getId(), account.getOwner(), account.getCurrency(), account.getType(), balance);
+        return new AccountResponse(
+            account.getId(),
+            account.getOwner(),
+            account.getCurrency(),
+            account.getType(),
+            balance);
     }
 
     // Deposits money into an account: saves one DEPOSIT transaction and two entries,
@@ -49,8 +59,12 @@ public class LedgerService {
     @Transactional
     public DepositResponse deposit(Long accountId, long amount) {
         // Load the user account and the SYSTEM account for its currency
-        Account userAccount = accountRepo.findById(accountId).orElseThrow(() -> new AccountMissingException(accountId));
-        Account systemAccount = accountRepo.findByTypeAndCurrency(AccountType.SYSTEM, userAccount.getCurrency()).orElseThrow(() -> new SystemAccountMissingException(userAccount.getCurrency()));
+        Account userAccount = accountRepo
+            .findById(accountId)
+            .orElseThrow(() -> new AccountMissingException(accountId));
+        Account systemAccount = accountRepo
+            .findByTypeAndCurrency(AccountType.SYSTEM, userAccount.getCurrency())
+            .orElseThrow(() -> new SystemAccountMissingException(userAccount.getCurrency()));
 
         // Save the transaction header
         LedgerTransaction newTransaction = new LedgerTransaction(TransactionType.DEPOSIT);
