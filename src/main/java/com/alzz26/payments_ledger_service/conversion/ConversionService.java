@@ -59,7 +59,7 @@ public class ConversionService {
     public ConversionResponse convert(Long fromAccountId, Long toAccountId, long sourceAmount) {
         // 1. Load both user accounts (404 if missing)
         Account fromUserAccount = accountRepo
-            .findById(fromAccountId)
+            .findByIdForUpdate(fromAccountId)
             .orElseThrow(() -> new AccountMissingException(fromAccountId));
         Account toUserAccount = accountRepo
             .findById(toAccountId)
