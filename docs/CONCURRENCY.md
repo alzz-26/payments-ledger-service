@@ -29,3 +29,14 @@ curl.exe -s -Z --parallel-immediate -o NUL -w "%{http_code}\n" -H "Content-Type:
 
 ## The fix
 `createTransfer` loads the sender with `findByIdForUpdate` (`PESSIMISTIC_WRITE`) before reading the balance. The first request holds the row until it commits; each of the others then reads the new balance and is refused. See DECISIONS #11.
+
+## Other races, tested with locking (2026-12-30)
+| Test | Row locked | Result |
+|---|---|---|
+| 10 parallel `complete` calls on one PENDING transfer of 10000 | The transfer | One `200`, nine `409`; the receiver got 10000 once |
+| 10 parallel conversions of the full balance | The source account | One `201`, nine `422`; final balance 0 |
+| `reverse` and a new transfer by the receiver at the same time, both needing the full balance | The transfer, then the receiver's account | One `201`, one `422`; final balance 0 |
+
+Rule: lock the row the decision is based on. That is the account when the check is on a balance, and the transfer when the check is on a status. Accounts that only receive money are not locked.
+
+These three were not run without the locks, so there is no "before" result for them. The third test uses only two requests, so it shows a correct outcome but doesn't prove that they overlapped.
