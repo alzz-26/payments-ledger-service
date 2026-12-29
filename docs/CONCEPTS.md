@@ -196,6 +196,38 @@ Idempotent means repeating the request has the same effect as sending it once. P
 | Check each step's result | A failed step returned the string `"409 "`, so `$inr.id` was `$null` and the next requests failed with 400 / 404 | The later errors had nothing to do with the code under test |
 | Compose service name | `docker compose exec <service>` uses the name under `services:` (`database`), not the container name | `service "db" is not running` meant the wrong name, not a stopped DB |
 
+## M3: Transfers and the state machine
+
+### Transfer states
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| State machine | A fixed set of states and the moves allowed between them: PENDING → COMPLETED or FAILED; COMPLETED → REVERSED | FAILED and REVERSED are final. To retry a failed transfer, create a new one |
+| `canMoveTo()` + `moveTo()` | The enum knows the rules; the entity's `moveTo()` checks them and is the only way to change the status | No `setStatus()`, so no code can skip the rules |
+| Invalid move → 409 | `InvalidTransferStateException` is mapped to 409 Conflict | 409 = the request conflicts with the current state; 422 = a business rule was broken. Completing twice gives a 409, so the money moves once (parallel requests: M4) |
+| Fail vs reverse | Fail: the receiver never got the money (HOLD → sender). Reverse: the receiver did (receiver → sender) | A pending transfer can't be reversed, and a completed one can't fail |
+| Reversal vs refund | Reversal = the payment shouldn't stand, so it's undone. Refund = the payment was fine and the receiver gives money back | A refund would be a new transfer linked to the original. Only full reversals are supported: known limitation |
+
+### Transfers in the ledger
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| HOLD account | Pending money sits in HOLD: sender → HOLD at creation, HOLD → receiver on completion | The sender can't spend it again while it's pending (DECISIONS #9) |
+| `transfers` vs `transfer_events` | `transfers` = the status **now** (one row, updated); `transfer_events` = the **history** (one new row per change) | Each event points to the ledger transaction that moved the money (DECISIONS #10) |
+| Corrections add entries | A reversal adds opposite entries; the original ones stay | The ledger is append-only: it shows that the transfer happened and that it was undone |
+| Sum 0 doesn't prove the direction | Swapping debit and credit still adds up to 0 | Check each account's balance too (caught in the M3c review) |
+| Balance check on reverse | The receiver may have spent the money, so check before taking it back | Complete and fail don't need it: HOLD has the money for every pending transfer |
+
+### Service and API design
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Action endpoints | `POST /api/transfers/{id}/complete`, with no body | These actions move money, so they aren't a plain edit of a `status` field. Each can get its own permissions later |
+| Shared helper | `recordStep()` saves the ledger transaction, two entries and the event for all four methods | Remember the status **before** `moveTo()`, or the event says COMPLETED → COMPLETED and the CHECK rejects it |
+| No `save()` after `moveTo()` | The entity was loaded inside `@Transactional`, so Hibernate updates it at commit (dirty checking) | New rows still need `save()` |
+| Rollback after `moveTo()` | If a later check throws, the status change is rolled back too | The order picks the error: status first (409), then balance (422) |
+| `@Transactional(readOnly = true)` | For methods that only read | Changes to entities are silently not saved, so never put it on a method that calls `moveTo()` |
+| `Long` vs `long` | `Long` can be null (request fields, ids before saving); `long` always has a value | Compare two `Long`s with `.equals()`: `==` compares objects and only works by luck for small numbers |
+| `ResponseEntity` or plain return | Use `ResponseEntity` when the status isn't 200 or headers are needed | A plain return value sends 200 |
+| NULL in a CHECK | `from_status <> to_status` with a NULL gives *unknown*, and a CHECK only rejects *false* | Here NULL is meant to pass (the first event has no previous status); compare BUGLOG #6 |
+
 ## Habits
 Small working habits that keep preventing the bugs in BUGLOG.md.
 
