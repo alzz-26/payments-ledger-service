@@ -76,7 +76,7 @@ public class TransferService {
     public TransferResponse createTransfer(Long fromAccountId, Long toAccountId, long amount) {
         // 1. Load both accounts
         Account fromUserAccount = accountRepo
-            .findById(fromAccountId)
+            .findByIdForUpdate(fromAccountId)
             .orElseThrow(() -> new AccountMissingException(fromAccountId));
         Account toUserAccount = accountRepo
             .findById(toAccountId)
