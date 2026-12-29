@@ -1,11 +1,15 @@
 package com.alzz26.payments_ledger_service.web;
 
 import com.alzz26.payments_ledger_service.conversion.ConversionNotAllowedException;
-import com.alzz26.payments_ledger_service.conversion.InsufficientFundsException;
 import com.alzz26.payments_ledger_service.exchange.RateNotFoundException;
 import com.alzz26.payments_ledger_service.ledger.AccountMissingException;        // different package, so import
 import com.alzz26.payments_ledger_service.ledger.FeeAccountMissingException;
+import com.alzz26.payments_ledger_service.ledger.HoldAccountMissingException;
+import com.alzz26.payments_ledger_service.ledger.InsufficientFundsException;
 import com.alzz26.payments_ledger_service.ledger.SystemAccountMissingException;
+import com.alzz26.payments_ledger_service.transfer.TransferNotAllowedException;
+import com.alzz26.payments_ledger_service.transfer.TransferNotFoundException;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -23,14 +27,14 @@ public class GlobalExceptionHandler {
     }
 
     // SystemAccountMissingException or FeeAccountMissingException -> 422
-    @ExceptionHandler({SystemAccountMissingException.class, FeeAccountMissingException.class})
+    @ExceptionHandler({SystemAccountMissingException.class, FeeAccountMissingException.class, HoldAccountMissingException.class})
     public ProblemDetail handleInternalAccountMissing(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
     // ConversionNotAllowedException or InsufficientFundsException -> 422
-    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class})
-    public ProblemDetail handleConversionRejected(RuntimeException ex) {
+    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class, TransferNotAllowedException.class})
+    public ProblemDetail handleRequestRejected(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
@@ -46,6 +50,11 @@ public class GlobalExceptionHandler {
     // RateNotFoundException -> 404 Not Found
     @ExceptionHandler(RateNotFoundException.class)
     public ProblemDetail handleRateNotFound(RateNotFoundException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(TransferNotFoundException.class)
+    public ProblemDetail handleTransferNotFound(TransferNotFoundException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 }
