@@ -228,6 +228,47 @@ Idempotent means repeating the request has the same effect as sending it once. P
 | `ResponseEntity` or plain return | Use `ResponseEntity` when the status isn't 200 or headers are needed | A plain return value sends 200 |
 | NULL in a CHECK | `from_status <> to_status` with a NULL gives *unknown*, and a CHECK only rejects *false* | Here NULL is meant to pass (the first event has no previous status); compare BUGLOG #6 |
 
+## M4a: Concurrency and locking
+
+### The problem
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Check-then-act race | Two requests read the same balance, both pass the check, both write | 10 parallel transfers took an account from 10000 to -90000 (see CONCURRENCY.md) |
+| `@Transactional` doesn't prevent it | It makes one request all-or-nothing; it doesn't make requests wait for each other | A transaction can't see another one's entries until that one commits |
+| Pessimistic lock | Lock the row first; others who want it wait | No retries needed, but requests on the same account queue up |
+| Optimistic lock | Don't wait; compare a `@Version` number at commit, and the loser fails | Needs retry code. Only notices changes to the versioned row itself |
+
+### Lock modes (JPA `LockModeType`)
+| Mode | What it does | Use it when |
+|---|---|---|
+| `NONE` | No lock | Default |
+| `PESSIMISTIC_READ` | Shared lock (`FOR SHARE`): many can hold it, nobody can change the row | The row must stay the same while you read it. Doesn't fix the overdraw: all 10 requests could hold it |
+| `PESSIMISTIC_WRITE` | Exclusive lock (`FOR UPDATE`): one holder at a time | You read, decide, then write |
+| `PESSIMISTIC_FORCE_INCREMENT` | Exclusive lock + raises the version | Pessimistic and optimistic code share the same row |
+| `OPTIMISTIC` | Checks at commit that the version is unchanged | You only read the row, and conflicts are rare |
+| `OPTIMISTIC_FORCE_INCREMENT` | Always raises the version | You change related rows (e.g. entries), not the row itself |
+| `READ` / `WRITE` | Old names for `OPTIMISTIC` / `OPTIMISTIC_FORCE_INCREMENT` | Avoid |
+
+### How to choose
+Ask in this order and stop at the first match:
+
+| Question | Choose | Example |
+|---|---|---|
+| Is it only a read, with nothing written because of it? | No lock | `GET /api/accounts/{id}` |
+| Can one SQL statement check and write together? | No explicit lock: `UPDATE ... SET x = x - 1 WHERE x >= 1` | Stock counter. Not possible here: the balance is a sum of entries, not a column |
+| Does a person hold the data for a long time (open form)? | Optimistic | Editing a profile; a DB lock would block others for minutes |
+| Are conflicts likely, or is a wrong result or a retry expensive? | `PESSIMISTIC_WRITE` | Spending from an account |
+| Are conflicts rare, and is a retry cheap? | Optimistic | Admin updating an exchange rate |
+
+### Using a pessimistic lock
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Lock before you read | Take the lock, then read the balance | Reading first means deciding on an old balance, and the race is back |
+| Held until the transaction ends | The lock is released on commit or rollback | Needs `@Transactional`; keep the method short and never call another service while holding it |
+| Normal reads don't wait | A plain `SELECT` still works on a locked row | Only a conflicting lock or a change to the row waits |
+| Everyone must take the lock | It only protects against code that also asks for it | Every method that spends from an account needs it, not only transfers |
+| Deadlock | A holds row 1 and waits for 2; B holds 2 and waits for 1 | Always lock rows in the same order (e.g. by id). Postgres detects it and aborts one of them |
+
 ## Habits
 Small working habits that keep preventing the bugs in BUGLOG.md.
 
