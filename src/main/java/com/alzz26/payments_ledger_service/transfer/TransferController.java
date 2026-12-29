@@ -11,23 +11,49 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
 
+// REST endpoints for transfers, under /api/transfers
 @RestController
 @RequestMapping("/api/transfers")
 public class TransferController {
     private final TransferService transferService;
 
+    // Receives TransferService from Spring (constructor injection)
     public TransferController(TransferService transferService) {
         this.transferService = transferService;
     }
 
+    // GET /api/transfers/{id} -> 200 OK + the transfer; 404 if missing
     @GetMapping("/{id}")
     public TransferResponse getTransfer(@PathVariable Long id) {
         return transferService.getTransfer(id);
     }
 
+    // POST /api/transfers  body: {"fromAccountId":14,"toAccountId":15,"amount":50000}
+    // -> 201 Created + the PENDING transfer; 400 / 404 / 422 via GlobalExceptionHandler
     @PostMapping
     public ResponseEntity<TransferResponse> createTransfer(@Valid @RequestBody TransferRequest request) {
         TransferResponse response = transferService.createTransfer(request.fromAccountId(),request.toAccountId(), request.amount());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    // POST /api/transfers/{id}/complete -> 200 OK + the COMPLETED transfer; 404 / 409 / 422
+    @PostMapping("/{id}/complete")
+    public ResponseEntity<TransferResponse> completeTransfer(@PathVariable Long id) {
+        TransferResponse response = transferService.completeTransfer(id);
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    // POST /api/transfers/{id}/fail -> 200 OK + the FAILED transfer; 404 / 409 / 422
+    @PostMapping("/{id}/fail")
+    public ResponseEntity<TransferResponse> failTransfer(@PathVariable Long id) {
+        TransferResponse response = transferService.failTransfer(id);
+        return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    // POST /api/transfers/{id}/reverse -> 200 OK + the REVERSED transfer; 404 / 409 / 422
+    @PostMapping("/{id}/reverse")
+    public ResponseEntity<TransferResponse> reverseTransfer(@PathVariable Long id) {
+        TransferResponse response = transferService.reverseTransfer(id);
+        return ResponseEntity.status(HttpStatus.OK).body(response);
     }
 }

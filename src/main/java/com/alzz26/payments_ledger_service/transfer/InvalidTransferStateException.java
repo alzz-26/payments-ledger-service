@@ -1,5 +1,6 @@
 package com.alzz26.payments_ledger_service.transfer;
 
+// Thrown when a status change isn't allowed, e.g. FAILED to COMPLETED; mapped to 409 by GlobalExceptionHandler
 public class InvalidTransferStateException extends RuntimeException {
     private final Long transferId;
     private final TransferStatus currentStatus;
