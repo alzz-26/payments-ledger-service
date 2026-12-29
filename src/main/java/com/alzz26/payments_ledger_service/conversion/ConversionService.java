@@ -14,6 +14,7 @@ import com.alzz26.payments_ledger_service.ledger.AccountMissingException;
 import com.alzz26.payments_ledger_service.ledger.AccountRepository;
 import com.alzz26.payments_ledger_service.ledger.AccountType;
 import com.alzz26.payments_ledger_service.ledger.FeeAccountMissingException;
+import com.alzz26.payments_ledger_service.ledger.InsufficientFundsException;
 import com.alzz26.payments_ledger_service.ledger.LedgerEntry;
 import com.alzz26.payments_ledger_service.ledger.LedgerEntryRepository;
 import com.alzz26.payments_ledger_service.ledger.LedgerTransaction;

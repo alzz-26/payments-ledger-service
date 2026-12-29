@@ -1,4 +1,4 @@
-package com.alzz26.payments_ledger_service.conversion;
+package com.alzz26.payments_ledger_service.ledger;
 
 // Thrown when an account's balance is lower than the amount requested; mapped to 422 by GlobalExceptionHandler
 public class InsufficientFundsException extends RuntimeException {
