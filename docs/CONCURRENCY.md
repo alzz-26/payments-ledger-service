@@ -40,3 +40,14 @@ curl.exe -s -Z --parallel-immediate -o NUL -w "%{http_code}\n" -H "Content-Type:
 Rule: lock the row the decision is based on. That is the account when the check is on a balance, and the transfer when the check is on a status. Accounts that only receive money are not locked.
 
 These three were not run without the locks, so there is no "before" result for them. The third test uses only two requests, so it shows a correct outcome but doesn't prove that they overlapped.
+
+## Idempotency tests on `POST /api/transfers` (2026-12-30)
+| Test | Result |
+|---|---|
+| 10 parallel requests with the **same** `Idempotency-Key` (balance 20000, amount 10000) | Ten `201` with one transfer created; balance 10000 |
+| Retry with the same key after the transfer was completed | Same transfer id and the original response (`PENDING`); no money moved |
+| Same key, different amount | `422` |
+| No key | `400` |
+| Request refused for insufficient funds, then retried with the same key after a deposit | `422`, then the transfer is created: a failed request doesn't use up its key |
+
+The overdraw test at the top was run before the header became required. To repeat it, each of the 10 requests needs its own key; with one shared key only one transfer is created.

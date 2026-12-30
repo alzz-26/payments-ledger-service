@@ -269,6 +269,28 @@ Ask in this order and stop at the first match:
 | Everyone must take the lock | It only protects against code that also asks for it | Every method that spends from an account needs it, not only transfers |
 | Deadlock | A holds row 1 and waits for 2; B holds 2 and waits for 1 | Always lock rows in the same order (e.g. by id). Postgres detects it and aborts one of them |
 
+## M4b: Idempotency
+
+### The idea
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| Idempotent | Doing it twice has the same effect as doing it once | GET is; "create a transfer" isn't, so a retry after a lost reply would move the money twice |
+| `Idempotency-Key` header | The client creates one random key (UUID) per intended action and sends the same key on every retry | A new key means a new transfer. Locks don't solve this: both requests are valid |
+| Saved response | The first response is stored with the key and returned for every retry | The retry gets the original answer, even if the transfer has changed since (DECISIONS #12) |
+| Request hash | A SHA-256 of the request, always 64 hex characters | Same key + different hash = the client reused a key by mistake, so reject it with 422 |
+| Same transaction as the work | The key row and the transfer commit or roll back together | If the transfer fails, the key disappears too, so the client can try again |
+
+### Writing it with Spring Data
+| Concept | In one line | Why it matters / gotcha |
+|---|---|---|
+| `ON CONFLICT (col) DO NOTHING` | Inserts the row, or skips it if that value already exists; needs a `UNIQUE` on the column | Returns 1 (inserted) or 0 (already there). If another transaction is inserting the same key, Postgres waits for it to finish |
+| Why not `save()` + catch | A failed statement breaks the whole Postgres transaction | Every query after it fails until rollback; `DO NOTHING` isn't an error, so the method can go on |
+| `nativeQuery = true` | Sends the SQL to the database as written | Uses table and column names, not entity and field names. Ties the query to Postgres |
+| `@Modifying` | Marks a `@Query` that changes data | Needed for INSERT / UPDATE / DELETE; returns the number of rows. It must run inside a transaction |
+| Text block (`"""`) | A string over several lines | Easier to read than joining strings with `+` |
+| No public constructor | `IdempotencyKey` has only the `protected` one that JPA needs, because rows are created by the native `INSERT` | Other code can't call `new IdempotencyKey()` and `save()` it, which would skip the `ON CONFLICT` check. The class only offers what is allowed, like `Transfer` having no `setStatus()` |
+| `Integer` for a nullable column | `responseStatus` is empty until the response is saved | An `int` can't hold NULL, so loading such a row would fail |
+
 ## Habits
 Small working habits that keep preventing the bugs in BUGLOG.md.
 
