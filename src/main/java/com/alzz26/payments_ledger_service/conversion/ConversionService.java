@@ -57,7 +57,7 @@ public class ConversionService {
     //          target currency -> SYSTEM -targetAmount, user +targetAmount
     @Transactional
     public ConversionResponse convert(Long fromAccountId, Long toAccountId, long sourceAmount) {
-        // 1. Load both user accounts (404 if missing)
+        // 1. Load both user accounts (404 if missing); the source account's row stays locked until the transaction ends
         Account fromUserAccount = accountRepo
             .findByIdForUpdate(fromAccountId)
             .orElseThrow(() -> new AccountMissingException(fromAccountId));

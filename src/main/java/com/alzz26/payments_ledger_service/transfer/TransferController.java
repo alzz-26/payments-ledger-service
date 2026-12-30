@@ -23,7 +23,7 @@ public class TransferController {
     private final TransferService transferService;
     private final IdempotencyService idempotencyService;
 
-    // Receives TransferService from Spring (constructor injection)
+    // Receives TransferService and IdempotencyService from Spring (constructor injection)
     public TransferController(TransferService transferService, IdempotencyService idempotencyService) {
         this.transferService = transferService;
         this.idempotencyService = idempotencyService;

@@ -74,7 +74,7 @@ public class TransferService {
     // Creates a PENDING transfer and moves the amount from the sender to the HOLD account
     @Transactional
     public TransferResponse createTransfer(Long fromAccountId, Long toAccountId, long amount) {
-        // 1. Load both accounts
+        // 1. Load both accounts; the sender's row stays locked until the transaction ends
         Account fromUserAccount = accountRepo
             .findByIdForUpdate(fromAccountId)
             .orElseThrow(() -> new AccountMissingException(fromAccountId));

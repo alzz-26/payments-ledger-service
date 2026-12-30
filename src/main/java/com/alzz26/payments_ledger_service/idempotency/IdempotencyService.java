@@ -15,14 +15,16 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class IdempotencyService {
     private final IdempotencyKeyRepository keyRepo;
-    private final JsonMapper jsonMapper;   // tools.jackson.databind.json.JsonMapper
+    private final JsonMapper jsonMapper;
 
-    // constructor
+    // Receives the repository and the JSON mapper from Spring (constructor injection)
     public IdempotencyService(IdempotencyKeyRepository key, JsonMapper json) {
         this.keyRepo = key;
         this.jsonMapper = json;
     }
 
+    // New key: runs the action, saves its response and returns it.
+    // Known key: returns the saved response without running the action; throws if the request is different.
     @Transactional
     public IdempotencyKey execute(String key, String operation, Object request, int status, Supplier<?> action) {
         String hash = sha256(operation + jsonMapper.writeValueAsString(request));
