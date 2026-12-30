@@ -50,4 +50,12 @@ These three were not run without the locks, so there is no "before" result for t
 | No key | `400` |
 | Request refused for insufficient funds, then retried with the same key after a deposit | `422`, then the transfer is created: a failed request doesn't use up its key |
 
+## Idempotency tests on deposits and conversions (2026-12-30)
+| Test | Result |
+|---|---|
+| Same deposit sent twice with one key | Same `transactionId`; the money arrived once |
+| Same key and amount, but another account | `422` |
+| Deposit without a key | `400` |
+| 10 parallel conversions with one key (balance 30000, amount 10000) | Ten `201` with one conversion created; balance 20000 |
+
 The overdraw test at the top was run before the header became required. To repeat it, each of the 10 requests needs its own key; with one shared key only one transfer is created.

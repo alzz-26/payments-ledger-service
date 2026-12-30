@@ -278,6 +278,7 @@ Ask in this order and stop at the first match:
 | `Idempotency-Key` header | The client creates one random key (UUID) per intended action and sends the same key on every retry | A new key means a new transfer. Locks don't solve this: both requests are valid |
 | Saved response | The first response is stored with the key and returned for every retry | The retry gets the original answer, even if the transfer has changed since (DECISIONS #12) |
 | Request hash | A SHA-256 of the request, always 64 hex characters | Same key + different hash = the client reused a key by mistake, so reject it with 422 |
+| Hash everything that identifies the request | A deposit's account id is in the URL, not in the body, so it's added to the operation name | Without it, a key reused for another account returns the first deposit's response: a `201`, but no money arrives |
 | Same transaction as the work | The key row and the transfer commit or roll back together | If the transfer fails, the key disappears too, so the client can try again |
 
 ### Writing it with Spring Data
