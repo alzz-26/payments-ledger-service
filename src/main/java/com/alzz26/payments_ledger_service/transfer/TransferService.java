@@ -74,9 +74,9 @@ public class TransferService {
     // Creates a PENDING transfer and moves the amount from the sender to the HOLD account
     @Transactional
     public TransferResponse createTransfer(Long fromAccountId, Long toAccountId, long amount) {
-        // 1. Load both accounts
+        // 1. Load both accounts; the sender's row stays locked until the transaction ends
         Account fromUserAccount = accountRepo
-            .findById(fromAccountId)
+            .findByIdForUpdate(fromAccountId)
             .orElseThrow(() -> new AccountMissingException(fromAccountId));
         Account toUserAccount = accountRepo
             .findById(toAccountId)
@@ -119,7 +119,7 @@ public class TransferService {
     @Transactional
     public TransferResponse completeTransfer(Long transferId) {
         Transfer transfer = transferRepo
-            .findById(transferId)
+            .findByIdForUpdate(transferId)
             .orElseThrow(() -> new TransferNotFoundException(transferId));
         
         TransferStatus currStatus = transfer.getStatus();
@@ -139,7 +139,7 @@ public class TransferService {
     @Transactional
     public TransferResponse failTransfer(Long transferId) {
         Transfer transfer = transferRepo
-            .findById(transferId)
+            .findByIdForUpdate(transferId)
             .orElseThrow(() -> new TransferNotFoundException(transferId));
         
         TransferStatus currStatus = transfer.getStatus();
@@ -159,21 +159,24 @@ public class TransferService {
     @Transactional
     public TransferResponse reverseTransfer(Long transferId) {
         Transfer transfer = transferRepo
-            .findById(transferId)
+            .findByIdForUpdate(transferId)
             .orElseThrow(() -> new TransferNotFoundException(transferId));
         
         TransferStatus currStatus = transfer.getStatus();
 
         transfer.moveTo(TransferStatus.REVERSED);
 
-        // Check the receiver still has the money
+        // Lock the receiver's account, then check it still has the money
         Long receiverId = transfer.getToAccount().getId();
+        Account receiver = accountRepo
+            .findByIdForUpdate(receiverId)
+            .orElseThrow(() -> new AccountMissingException(receiverId));
         long balance = ledgerRepo.getBalanceOf(receiverId);
         if (balance < transfer.getAmount()) {
             throw new InsufficientFundsException(receiverId, balance, transfer.getAmount());
         }
 
-        recordStep(transfer, transfer.getToAccount(), transfer.getFromAccount(), currStatus);
+        recordStep(transfer, receiver, transfer.getFromAccount(), currStatus);
 
         return toResponse(transfer);
     }

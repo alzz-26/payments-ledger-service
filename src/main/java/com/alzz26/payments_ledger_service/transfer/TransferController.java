@@ -1,13 +1,18 @@
 package com.alzz26.payments_ledger_service.transfer;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import com.alzz26.payments_ledger_service.idempotency.IdempotencyKey;
+import com.alzz26.payments_ledger_service.idempotency.IdempotencyService;
 
 import jakarta.validation.Valid;
 
@@ -16,10 +21,12 @@ import jakarta.validation.Valid;
 @RequestMapping("/api/transfers")
 public class TransferController {
     private final TransferService transferService;
+    private final IdempotencyService idempotencyService;
 
-    // Receives TransferService from Spring (constructor injection)
-    public TransferController(TransferService transferService) {
+    // Receives TransferService and IdempotencyService from Spring (constructor injection)
+    public TransferController(TransferService transferService, IdempotencyService idempotencyService) {
         this.transferService = transferService;
+        this.idempotencyService = idempotencyService;
     }
 
     // GET /api/transfers/{id} -> 200 OK + the transfer; 404 if missing
@@ -28,12 +35,28 @@ public class TransferController {
         return transferService.getTransfer(id);
     }
 
-    // POST /api/transfers  body: {"fromAccountId":14,"toAccountId":15,"amount":50000}
-    // -> 201 Created + the PENDING transfer; 400 / 404 / 422 via GlobalExceptionHandler
+    // POST /api/transfers  header: Idempotency-Key  body: {"fromAccountId":14,"toAccountId":15,"amount":50000}
+    // -> 201 Created + the PENDING transfer; a retry with the same key gets the same response
     @PostMapping
-    public ResponseEntity<TransferResponse> createTransfer(@Valid @RequestBody TransferRequest request) {
-        TransferResponse response = transferService.createTransfer(request.fromAccountId(),request.toAccountId(), request.amount());
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    public ResponseEntity<String> createTransfer(
+        @RequestHeader("Idempotency-Key") String key,
+        @Valid @RequestBody TransferRequest request
+    ) {
+        IdempotencyKey result = idempotencyService.execute(
+            key,
+            "create-transfer",
+            request,
+            HttpStatus.CREATED.value(),
+            () -> transferService.createTransfer(
+                request.fromAccountId(),
+                request.toAccountId(),
+                request.amount()
+            )
+        );
+        return ResponseEntity
+            .status(result.getResponseStatus())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(result.getResponseBody());
     }
 
     // POST /api/transfers/{id}/complete -> 200 OK + the COMPLETED transfer; 404 / 409 / 422
