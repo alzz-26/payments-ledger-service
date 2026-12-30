@@ -2,6 +2,7 @@ package com.alzz26.payments_ledger_service.web;
 
 import com.alzz26.payments_ledger_service.conversion.ConversionNotAllowedException;
 import com.alzz26.payments_ledger_service.exchange.RateNotFoundException;
+import com.alzz26.payments_ledger_service.idempotency.IdempotencyKeyReusedException;
 import com.alzz26.payments_ledger_service.ledger.AccountMissingException;        // different package, so import
 import com.alzz26.payments_ledger_service.ledger.FeeAccountMissingException;
 import com.alzz26.payments_ledger_service.ledger.HoldAccountMissingException;
@@ -33,8 +34,8 @@ public class GlobalExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
 
-    // Conversion or transfer rule broken, or not enough money -> 422 Unprocessable Content
-    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class, TransferNotAllowedException.class})
+    // Conversion or transfer rule broken, not enough money, or an idempotency key reused -> 422 Unprocessable Content
+    @ExceptionHandler({ConversionNotAllowedException.class, InsufficientFundsException.class, TransferNotAllowedException.class, IdempotencyKeyReusedException.class})
     public ProblemDetail handleRequestRejected(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
     }
